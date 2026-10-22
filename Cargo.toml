@@ -69,6 +69,7 @@ derive_more = { workspace = true }
 gl = "0.14.0"
 obj = "0.10.2"
 lz4_flex = { version = "0.12.0", default-features = false, features = ["frame"] }
+parking_lot = "0.12.5"
 
 [build-dependencies]
 anyhow = "1.0.99"
