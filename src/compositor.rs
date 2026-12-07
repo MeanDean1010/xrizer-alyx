@@ -1384,6 +1384,7 @@ impl<G: GraphicsBackend> FrameController<G> {
         let mut proj_layer = None;
         if !proj_layer_views.is_empty() {
             trace!("projection layer present");
+            crate::warn_once!("first frame with a projection layer submitted to the runtime");
             proj_layer = Some(
                 xr::CompositionLayerProjection::new()
                     .space(session_data.tracking_space())
@@ -1397,7 +1398,14 @@ impl<G: GraphicsBackend> FrameController<G> {
         }
         let overlay_layers;
         if let Some(overlay_man) = overlays {
-            overlay_layers = overlay_man.get_layers(session_data, self.app_fade_grid);
+            // Experiment for Half-Life: Alyx: it calls FadeGrid(true) on its loading screen and
+            // never FadeGrid(false), so the skybox (drawn on top of the projection layer) would
+            // cover the game forever. Only show the skybox when the app submitted no frame.
+            let render_skybox = self.app_fade_grid && proj_layer.is_none();
+            if self.app_fade_grid && !render_skybox {
+                crate::warn_once!("FadeGrid is on but the app is submitting frames; hiding skybox");
+            }
+            overlay_layers = overlay_man.get_layers(session_data, render_skybox);
             layers.extend(overlay_layers.iter().map(Deref::deref));
         }
 
