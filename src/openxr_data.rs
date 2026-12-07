@@ -12,6 +12,9 @@ use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
+/// How long to wait for the runtime to move the session to a requested state.
+const SESSION_STATE_TIMEOUT: Duration = Duration::from_secs(3);
+
 #[cfg(feature = "monado")]
 use openxr_mndx_xdev_space::XR_MNDX_XDEV_SPACE_EXTENSION_NAME;
 
@@ -248,6 +251,7 @@ impl<C: Compositor> OpenXrData<C> {
         let (session, waiter, stream) =
             SessionData::new(&self.instance, self.system_id, origin, Some(&info))
                 .expect("Failed to initalize new session");
+        info!("new session created");
 
         comp.post_session_restart(&session, waiter, stream);
 
@@ -356,23 +360,53 @@ impl<C: Compositor> OpenXrData<C> {
     }
 
     fn end_session(&self, session_data: &mut SessionData) {
-        session_data.session.request_exit().unwrap();
         let mut state = session_data.state;
-        while state != xr::SessionState::STOPPING {
-            if let Some(s) = self.poll_events_impl(session_data) {
-                state = s;
+        info!("ending session for restart (current state: {state:?})");
+        if state != xr::SessionState::STOPPING {
+            match session_data.session.request_exit() {
+                Ok(()) => {
+                    state = self.wait_for_state(session_data, state, xr::SessionState::STOPPING)
+                }
+                Err(e) => warn!("xrRequestExitSession failed: {e}"),
             }
         }
         #[cfg(test)]
         if let Some(comp) = self.compositor.get() {
             comp.on_restart();
         }
-        session_data.session.end().unwrap();
-        while state != xr::SessionState::EXITING {
-            if let Some(s) = self.poll_events_impl(session_data) {
-                state = s;
+        match session_data.session.end() {
+            Ok(_) => {
+                self.wait_for_state(session_data, state, xr::SessionState::EXITING);
+            }
+            Err(e) => warn!("xrEndSession failed: {e}"),
+        }
+        info!("session ended");
+    }
+
+    /// Polls events until the session reaches `target`, giving up after [SESSION_STATE_TIMEOUT].
+    /// Upstream spins here forever if the runtime never sends the state (Alyx + WiVRn: one core
+    /// at 100% while holding the session write lock). Ported from 360900/xrizer-edge.
+    fn wait_for_state(
+        &self,
+        session_data: &SessionData,
+        mut state: xr::SessionState,
+        target: xr::SessionState,
+    ) -> xr::SessionState {
+        let start = std::time::Instant::now();
+        while state != target {
+            if start.elapsed() >= SESSION_STATE_TIMEOUT {
+                warn!("timed out waiting for session state {target:?} (current: {state:?})");
+                break;
+            }
+            match self.poll_events_impl(session_data) {
+                Some(s) => {
+                    info!("session state while waiting for {target:?}: {s:?}");
+                    state = s
+                }
+                None => std::thread::sleep(Duration::from_millis(1)),
             }
         }
+        state
     }
 }
 
