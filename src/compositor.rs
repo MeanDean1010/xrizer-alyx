@@ -307,17 +307,29 @@ impl vr::IVRCompositor029_Interface for Compositor {
     fn GetPosesForFrame(
         &self,
         _unPosePredictionID: u32,
-        _pPoseArray: *mut vr::TrackedDevicePose_t,
-        _unPoseArrayCount: u32,
+        pPoseArray: *mut vr::TrackedDevicePose_t,
+        unPoseArrayCount: u32,
     ) -> vr::EVRCompositorError {
-        todo!()
+        crate::warn_unimplemented!("GetPosesForFrame (returning last poses)");
+        if pPoseArray.is_null() || unPoseArrayCount == 0 {
+            return vr::EVRCompositorError::RequestFailed;
+        }
+        self.GetLastPoses(pPoseArray, unPoseArrayCount, std::ptr::null_mut(), 0)
     }
     fn GetLastPosePredictionIDs(
         &self,
-        _pRenderPosePredictionID: *mut u32,
-        _pGamePosePredictionID: *mut u32,
+        pRenderPosePredictionID: *mut u32,
+        pGamePosePredictionID: *mut u32,
     ) -> vr::EVRCompositorError {
-        crate::warn_unimplemented!("GetLastPosePredictionIDs");
+        // Report the current frame index, so the ID changes every frame
+        // instead of being left unwritten.
+        let index = self.metrics.index.load(Ordering::Relaxed);
+        if !pRenderPosePredictionID.is_null() {
+            unsafe { pRenderPosePredictionID.write(index) };
+        }
+        if !pGamePosePredictionID.is_null() {
+            unsafe { pGamePosePredictionID.write(index) };
+        }
         vr::EVRCompositorError::None
     }
     fn GetCompositorBenchmarkResults(
@@ -343,10 +355,12 @@ impl vr::IVRCompositor029_Interface for Compositor {
         false
     }
     fn IsMotionSmoothingSupported(&self) -> bool {
-        todo!()
+        crate::warn_unimplemented!("IsMotionSmoothingSupported");
+        false
     }
     fn IsMotionSmoothingEnabled(&self) -> bool {
-        todo!()
+        crate::warn_unimplemented!("IsMotionSmoothingEnabled");
+        false
     }
     fn SubmitExplicitTimingData(&self) -> vr::EVRCompositorError {
         if *self.timing_mode.lock().unwrap() == vr::EVRCompositorTimingMode::Implicit {
@@ -430,6 +444,10 @@ impl vr::IVRCompositor029_Interface for Compositor {
         vr::EVRCompositorError::IncompatibleVersion
     }
     fn SuspendRendering(&self, bSuspend: bool) {
+        log::info!("SuspendRendering({bSuspend}) - ignored, rendering stays on");
+        // Experiment: Half-Life: Alyx suspends rendering on its first loading
+        // screen and never resumes under xrizer, leaving the headset black.
+        let bSuspend = false;
         #[macros::any_graphics(DynFrameController)]
         fn set_suspend_render<G: GraphicsBackend + 'static>(
             ctrl: &mut FrameController<G>,
@@ -539,6 +557,7 @@ impl vr::IVRCompositor029_Interface for Compositor {
         0.0
     }
     fn FadeGrid(&self, _fSeconds: f32, bFadeGridIn: bool) {
+        log::info!("FadeGrid({bFadeGridIn})");
         #[macros::any_graphics(DynFrameController)]
         fn set_fade_grid<G: GraphicsBackend + 'static>(
             ctrl: &mut FrameController<G>,
