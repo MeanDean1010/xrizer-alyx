@@ -78,6 +78,20 @@ impl OverlayMan {
 
         self.clear_skybox();
 
+        // Moving to a real session may restart it (session write lock), so do it before taking
+        // the overlay locks: the frame thread takes those while holding the session lock.
+        // Then hold a session read lock for the rest of this function so the lock order matches
+        // the frame thread (session -> overlays). Alyx hit this ABBA deadlock right after
+        // "Setting new equirect skybox".
+        let default_bounds = Overlay::new(CString::default(), CString::default()).bounds;
+        if let Some(first) = textures.first() {
+            if let Err(e) = self.get_real_session_data(first, default_bounds) {
+                log::warn!("Could not move to a real session for skybox: {e:?}");
+                return Err(vr::EVRCompositorError::InvalidTexture);
+            }
+        }
+        let _session = self.openxr.session_data.get();
+
         let mut overlays = self.overlays.write().unwrap();
         let mut skybox = self.skybox.write().unwrap();
 
@@ -742,14 +756,22 @@ impl vr::IVROverlay028_Interface for OverlayMan {
         handle: vr::VROverlayHandle_t,
         texture: *const vr::Texture_t,
     ) -> vr::EVROverlayError {
-        get_overlay!(self, handle, mut overlay);
         if texture.is_null() {
-            vr::EVROverlayError::InvalidParameter
-        } else {
-            let texture = unsafe { texture.read() };
+            return vr::EVROverlayError::InvalidParameter;
+        }
+        let texture = unsafe { texture.read() };
+        let bounds = {
+            get_overlay!(self, handle, overlay);
+            overlay.bounds
+        };
+        // This may restart the session, so it has to happen before taking the overlay lock: the
+        // frame thread takes that while holding the session lock.
+        let session_data = self.get_real_session_data(&texture, bounds);
+        get_overlay!(self, handle, mut overlay);
+        {
             let key = OverlayKey::from(KeyData::from_ffi(handle));
 
-            match self.get_real_session_data(&texture, overlay.bounds) {
+            match session_data {
                 Err(e) => {
                     debug!(
                         "failed to get real session data for overlay texture {:?}: {e:?}",
