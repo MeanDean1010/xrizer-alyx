@@ -35,6 +35,8 @@ pub struct Compositor {
     system: Injected<System>,
     /// Stores the backend data in between session restarts.
     tmp_backend: Mutex<Option<AnyTempBackendData>>,
+    /// Serializes setting up the real session. Never take it while holding a session guard.
+    real_session_init: Mutex<()>,
     overlays: Injected<OverlayMan>,
     metrics: FrameMetrics,
     timing_mode: Mutex<vr::EVRCompositorTimingMode>,
@@ -87,6 +89,7 @@ impl Compositor {
             input: injector.inject(),
             system: injector.inject(),
             tmp_backend: Mutex::default(),
+            real_session_init: Mutex::default(),
             overlays: injector.inject(),
             metrics: FrameMetrics {
                 system_start: Instant::now(),
@@ -157,6 +160,15 @@ impl Compositor {
     ) -> Result<(), vr::EVRCompositorError> {
         let backend =
             SupportedBackend::new(texture, bounds).ok_or(vr::EVRCompositorError::InvalidTexture)?;
+
+        // Submit and the overlay calls can race to get here (Alyx's loading thread sets the
+        // skybox while its render thread submits). Restarting again would destroy the swapchains
+        // created in the first real session. Ported from 360900/xrizer-edge 270f2ae.
+        let _init = self.real_session_init.lock().unwrap();
+        if self.openxr.session_data.get().is_real_session() {
+            debug!("real session already set up by another thread");
+            return Ok(());
+        }
 
         #[macros::any_graphics(SupportedBackend)]
         fn swapchain_info<G: GraphicsBackend>(
