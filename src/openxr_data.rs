@@ -861,10 +861,7 @@ mod tests {
     fn nested_read_with_queued_writer() {
         crate::init_logging();
         let data = Arc::new(
-            OpenXrData::<FakeCompositor>::new(
-                &Injector::default(),
-                openvr::EVRApplicationType::Other,
-            )
+            OpenXrData::<FakeCompositor>::new(&Injector::default())
             .unwrap(),
         );
 
@@ -898,10 +895,7 @@ mod tests {
     fn setting_unchanged_tracking_space_does_not_wait_for_readers() {
         crate::init_logging();
         let data = Arc::new(
-            OpenXrData::<FakeCompositor>::new(
-                &Injector::default(),
-                openvr::EVRApplicationType::Other,
-            )
+            OpenXrData::<FakeCompositor>::new(&Injector::default())
             .unwrap(),
         );
         let origin = data.get_tracking_space();
