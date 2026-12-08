@@ -1,6 +1,6 @@
 # xrizer-alyx: xrizer patched for Half-Life: Alyx
 
-A private fork of [xrizer](https://github.com/Supreeeme/xrizer) with fixes that get **Half-Life: Alyx** fully playable through **WiVRn** on a Quest 2 (Arch Linux, RX 6600, Flatpak Steam, Proton Experimental). The original xrizer README follows further down.
+A fork of [xrizer](https://github.com/Supreeeme/xrizer) with fixes that get **Half-Life: Alyx** fully playable through **WiVRn** on a Quest 2. Tested on Arch Linux with an AMD RX 6600, Flatpak Steam and Proton Experimental. Unofficial and not affiliated with xrizer; use at your own risk. The original xrizer README follows further down.
 
 ## What's changed vs upstream
 
@@ -45,6 +45,8 @@ For debugging, prepend `RUST_LOG=info,xrizer::compositor=debug PROTON_LOG=1` and
 ```
 cd /path/to/xrizer-alyx && git pull && cargo xbuild --release
 ```
+
+With Flatpak Steam, keep the checkout somewhere the Steam sandbox can see, such as `~/.var/app/com.valvesoftware.Steam/`.
 
 ## License
 
