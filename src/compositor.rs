@@ -326,7 +326,9 @@ impl vr::IVRCompositor029_Interface for Compositor {
         if pPoseArray.is_null() || unPoseArrayCount == 0 {
             return vr::EVRCompositorError::RequestFailed;
         }
-        self.GetLastPoses(pPoseArray, unPoseArrayCount, std::ptr::null_mut(), 0)
+        let ret = self.GetLastPoses(pPoseArray, unPoseArrayCount, std::ptr::null_mut(), 0);
+        log_hmd_pose("GetPosesForFrame", pPoseArray);
+        ret
     }
     fn GetLastPosePredictionIDs(
         &self,
@@ -938,12 +940,16 @@ impl vr::IVRCompositor029_Interface for Compositor {
             input.frame_start_update();
         }
 
-        self.GetLastPoses(
+        let ret = self.GetLastPoses(
             render_pose_array,
             render_pose_count,
             game_pose_array,
             game_pose_count,
-        )
+        );
+        if render_pose_count > 0 {
+            log_hmd_pose("WaitGetPoses", render_pose_array);
+        }
+        ret
     }
 
     fn GetTrackingSpace(&self) -> vr::ETrackingUniverseOrigin {
@@ -1414,6 +1420,32 @@ impl<G: GraphicsBackend> FrameController<G> {
             .unwrap();
 
         trace!("frame submitted");
+    }
+}
+
+/// Debug aid for Half-Life: Alyx rendering black: log the HMD pose the app gets, for the first
+/// few calls and then about every 5 seconds, plus whenever its validity changes.
+fn log_hmd_pose(from: &str, poses: *const vr::TrackedDevicePose_t) {
+    use std::sync::atomic::{AtomicBool, AtomicU32};
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    static LAST_VALID: AtomicBool = AtomicBool::new(false);
+    if poses.is_null() {
+        return;
+    }
+    let pose = unsafe { poses.read() };
+    let n = CALLS.fetch_add(1, Ordering::Relaxed);
+    let changed = LAST_VALID.swap(pose.bPoseIsValid, Ordering::Relaxed) != pose.bPoseIsValid;
+    if n < 5 || n % 400 == 0 || changed {
+        let m = pose.mDeviceToAbsoluteTracking.m;
+        log::info!(
+            "HMD pose via {from} (call {n}): valid={} connected={} result={:?} pos=({:.2}, {:.2}, {:.2})",
+            pose.bPoseIsValid,
+            pose.bDeviceIsConnected,
+            pose.eTrackingResult,
+            m[0][3],
+            m[1][3],
+            m[2][3]
+        );
     }
 }
 
