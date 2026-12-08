@@ -37,6 +37,8 @@ pub struct Compositor {
     tmp_backend: Mutex<Option<AnyTempBackendData>>,
     /// Serializes setting up the real session. Never take it while holding a session guard.
     real_session_init: Mutex<()>,
+    /// Last FadeGrid state requested by the app, reported back through GetCurrentGridAlpha.
+    grid_faded_in: std::sync::atomic::AtomicBool,
     overlays: Injected<OverlayMan>,
     metrics: FrameMetrics,
     timing_mode: Mutex<vr::EVRCompositorTimingMode>,
@@ -90,6 +92,7 @@ impl Compositor {
             system: injector.inject(),
             tmp_backend: Mutex::default(),
             real_session_init: Mutex::default(),
+            grid_faded_in: Default::default(),
             overlays: injector.inject(),
             metrics: FrameMetrics {
                 system_start: Instant::now(),
@@ -568,10 +571,19 @@ impl vr::IVRCompositor029_Interface for Compositor {
         }
     }
     fn GetCurrentGridAlpha(&self) -> f32 {
-        0.0
+        // Alyx fades the grid in on loading screens and may wait for the fade to finish before
+        // moving on. Always answering 0.0 means "never faded in". Report the requested state.
+        let alpha = if self.grid_faded_in.load(Ordering::Relaxed) {
+            1.0
+        } else {
+            0.0
+        };
+        crate::warn_once!("GetCurrentGridAlpha called (first answer {})", alpha);
+        alpha
     }
     fn FadeGrid(&self, _fSeconds: f32, bFadeGridIn: bool) {
         log::info!("FadeGrid({bFadeGridIn})");
+        self.grid_faded_in.store(bFadeGridIn, Ordering::Relaxed);
         #[macros::any_graphics(DynFrameController)]
         fn set_fade_grid<G: GraphicsBackend + 'static>(
             ctrl: &mut FrameController<G>,
