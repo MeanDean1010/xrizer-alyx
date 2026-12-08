@@ -1,3 +1,57 @@
+# xrizer-alyx: xrizer patched for Half-Life: Alyx
+
+A private fork of [xrizer](https://github.com/Supreeeme/xrizer) with fixes that get **Half-Life: Alyx** fully playable through **WiVRn** on a Quest 2 (Arch Linux, RX 6600, Flatpak Steam, Proton Experimental). The original xrizer README follows further down.
+
+## What's changed vs upstream
+
+| Problem | Fix |
+|---|---|
+| Panic in `GetPosesForFrame` (`todo!()`, xrizer #448) | Returns the last poses; `GetLastPosePredictionIDs` reports the frame index |
+| Deadlock on the first loading screen | Session lock is now taken before the overlay locks in `set_skybox`/`SetOverlayTexture`; recursive session reads and "set up the real session once" (ported from [xrizer-edge](https://github.com/360900/xrizer-edge)) |
+| Endless busy loop when ending a session | `end_session` gives up after 3 s (from xrizer-edge) |
+| **Black screen after loading** | `GetCurrentGridAlpha` reports the `FadeGrid` state instead of always `0.0`. Alyx waits for the fade before showing the game |
+| Skybox covering the game | Skybox only drawn when the app submits no frame |
+| `SuspendRendering` | Ignored (logged) |
+| Refresh-rate fallback returned seconds, not Hz | Fixed |
+
+Known issue: choosing "go to Steam" in Alyx's controller-bindings prompt crashes the game.
+
+## Build
+
+```
+cargo xbuild --release
+```
+
+Needs Rust and `shaderc` (`glslc`) from the official Arch repos.
+
+## Steam launch options for Alyx
+
+```
+VR_OVERRIDE=/path/to/xrizer-alyx/target/release PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1 %command% -vulkan
+```
+
+Use Proton Experimental. `-vulkan` is required: the DXVK path hangs on `GetOutputDevice`.
+
+For debugging, prepend `RUST_LOG=info,xrizer::compositor=debug PROTON_LOG=1` and append `-condebug` (Alyx then writes `game/hlvr/console.log`).
+
+## Logs
+
+- xrizer: `~/.var/app/com.valvesoftware.Steam/.local/state/xrizer/xrizer.txt`
+- Proton: `~/.var/app/com.valvesoftware.Steam/steam-546560.log`
+- WiVRn: `~/.local/state/wivrn/wivrn-dashboard/`
+
+## Updating
+
+```
+cd /path/to/xrizer-alyx && git pull && cargo xbuild --release
+```
+
+## License
+
+GPL-3.0, same as upstream xrizer (see `LICENSE`).
+
+---
+
 # xrizer - XR-ize your OpenVR games
 
 xrizer is a reimplementation of OpenVR on top of OpenXR. This enables you to run OpenVR games through any OpenXR runtime without running SteamVR.

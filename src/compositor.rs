@@ -1449,7 +1449,7 @@ fn log_hmd_pose(from: &str, poses: *const vr::TrackedDevicePose_t) {
     let changed = LAST_VALID.swap(pose.bPoseIsValid, Ordering::Relaxed) != pose.bPoseIsValid;
     if n < 5 || n % 400 == 0 || changed {
         let m = pose.mDeviceToAbsoluteTracking.m;
-        log::info!(
+        log::debug!(
             "HMD pose via {from} (call {n}): valid={} connected={} result={:?} pos=({:.2}, {:.2}, {:.2})",
             pose.bPoseIsValid,
             pose.bDeviceIsConnected,
