@@ -192,7 +192,9 @@ impl IVRClientCore003_Interface for ClientCore {
         self.interface_store.lock().unwrap().clear();
 
         let mut openxr = self.openxr.write().unwrap();
-        assert_eq!(Arc::strong_count(openxr.as_ref().unwrap()), 1);
+        if let Some(data) = openxr.as_ref() {
+            assert_eq!(Arc::strong_count(data), 1);
+        }
         openxr.take();
     }
     fn GetIDForVRInitError(&self, _: vr::EVRInitError) -> *const c_char {
@@ -217,7 +219,15 @@ impl IVRClientCore003_Interface for ClientCore {
         }
 
         let openxr = self.openxr.read().unwrap();
-        let openxr = openxr.as_ref().unwrap();
+        let Some(openxr) = openxr.as_ref() else {
+            // Init failed (e.g. no OpenXR runtime). Some apps, including non-VR
+            // games probing for VR, request interfaces anyway: fail instead of panicking.
+            warn!("interface {interface:?} requested before successful Init");
+            if !error.is_null() {
+                unsafe { *error = vr::EVRInitError::Init_NotInitialized };
+            }
+            return std::ptr::null_mut();
+        };
 
         self.try_interface(interface, |injector| System::new(openxr.clone(), injector))
             .or_else(|| {
